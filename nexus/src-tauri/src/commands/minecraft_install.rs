@@ -366,24 +366,26 @@ fn extract_overrides(mrpack: &Path, game_dir: &Path) -> Result<Vec<String>, Stri
 
 /// Downloads all client files of a pack into `game_dir`, sha512-checked.
 async fn download_pack_files(app: &AppHandle, task: &str, index: &MrIndex, game_dir: &Path) -> Result<Vec<String>, String> {
-    let wanted: Vec<&MrFile> = index
+    // Owned per-file jobs: futures that borrow the index are not `Send` for
+    // every lifetime, which async Tauri commands require.
+    let wanted: Vec<(String, Option<String>, Vec<String>, u64)> = index
         .files
         .iter()
         .filter(|f| f.env.as_ref().and_then(|e| e.get("client")).map(|c| c != "unsupported").unwrap_or(true))
+        .map(|f| (f.path.clone(), f.hashes.get("sha512").cloned(), f.downloads.clone(), f.file_size))
         .collect();
     let total = wanted.len() as u64;
     let client = http_long()?;
     let mut done = 0u64;
     progress(app, task, "Mods werden geladen", 0, total);
 
-    let jobs = wanted.into_iter().map(|f| {
+    let jobs = wanted.into_iter().map(|(path, expected, downloads, file_size)| {
         let client = client.clone();
         let game_dir = game_dir.to_path_buf();
         async move {
-            let rel = safe_rel(&f.path).ok_or_else(|| format!("Unsicherer Pfad im Modpack: {}", f.path))?;
-            let expected = f.hashes.get("sha512").cloned();
+            let rel = safe_rel(&path).ok_or_else(|| format!("Unsicherer Pfad im Modpack: {path}"))?;
             let mut last_err = String::from("keine Download-Adresse");
-            for url in f.downloads.iter().filter(|u| u.starts_with("https://")) {
+            for url in downloads.iter().filter(|u| u.starts_with("https://")) {
                 let bytes = match client.get(url).send().await.and_then(|r| r.error_for_status()) {
                     Ok(r) => match r.bytes().await {
                         Ok(b) => b,
@@ -403,7 +405,7 @@ async fn download_pack_files(app: &AppHandle, task: &str, index: &MrIndex, game_
                         continue;
                     }
                 }
-                if f.file_size > 0 && bytes.len() as u64 != f.file_size && expected.is_none() {
+                if file_size > 0 && bytes.len() as u64 != file_size && expected.is_none() {
                     last_err = "Dateigröße passt nicht".into();
                     continue;
                 }
@@ -414,7 +416,7 @@ async fn download_pack_files(app: &AppHandle, task: &str, index: &MrIndex, game_
                 fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
                 return Ok::<String, String>(rel.to_string_lossy().replace('\\', "/"));
             }
-            Err(format!("{}: {last_err}", f.path))
+            Err(format!("{path}: {last_err}"))
         }
     });
 

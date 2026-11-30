@@ -40,18 +40,28 @@ Steam, Epic, GOG, Ubisoft Connect, Battle.net, Xbox and your own folders, in one
 
 ## Minecraft tab (fork)
 
-This fork adds a **Minecraft** tab to [Nexus](https://github.com/darrenstrydom85/nexus_game-launcher), so Nexus can be the only launcher you open. It builds on [MrLinuxmnt's Modrinth integration](https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher) and adds Prism Launcher as the engine underneath.
+This fork adds a **Minecraft** tab to [Nexus](https://github.com/darrenstrydom85/nexus_game-launcher), so Nexus can be the only launcher you open. It builds on [MrLinuxmnt's Modrinth integration](https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher) and uses Prism Launcher as the engine underneath (accounts, Java, mod loaders).
 
-- **Prism Launcher instances** are read from Prism's folder (read-only): name, icon, play time, last played, Minecraft version and loader. **Play** runs `prismlauncher --launch <instance>`, so Prism handles Microsoft accounts, Java, Fabric/Forge/NeoForge/Quilt and updates; no Prism window opens.
-- **Modrinth App profiles** (MrLinuxmnt's work) launch directly through Java. The Modrinth database is opened read-only and the access token is no longer written to disk.
-- **Modpacks**: search Modrinth inside Nexus and press *Installieren*, paste a link (modrinth.com, download URL, `curseforge://`) or pick a `.mrpack`/`.zip`. CurseForge and FTB open in the browser; their *Install* buttons go to Prism. New instances show up in the tab on their own.
-- **Mods, shaders, resource packs, worlds**: right-click a Prism instance → *Mods verwalten* opens Prism's instance window with Modrinth and CurseForge downloads.
-- **Play time** is tracked on the instance's own Java process, not on any `javaw.exe`.
-- Library scans no longer archive Minecraft entries, IGDB is never asked about them, and icons are cached where they survive a restart.
-- `Nexus.exe --hidden` starts in the tray (for Windows autostart).
-- Updates come from this fork's releases (own signing key), so an upstream update never removes the tab.
+**Nothing to install by hand.** If Prism Launcher is missing, Nexus downloads the newest official release from GitHub, checks its SHA-256 and installs it silently; Prism then fetches the right Java on its own. Only the Microsoft sign-in happens once in Prism.
 
-Builds run on GitHub Actions (`.github/workflows/windows-build.yml`); a `v*` tag publishes a signed installer. Fork builds have no Twitch or Google Drive keys, so those two features stay off.
+What the tab does:
+
+1. **All instances in one place**: Prism instances and Modrinth App profiles, with icon, play time, Minecraft version and loader. Play runs `prismlauncher --launch`; no Prism window opens.
+2. **One-click modpacks**: search Modrinth inside Nexus and press *Installieren*. Nexus installs the `.mrpack` itself into a new Prism instance (sha512-checked downloads, progress bar, no dialog). Links, `.mrpack`/`.zip` files and CurseForge/FTB *Install* buttons go through Prism.
+3. **Modpack updates**: checks Modrinth for a newer pack version and updates in place; only the old pack files are replaced, worlds and your own mods stay.
+4. **New instances**: any Minecraft release or snapshot with Vanilla, Fabric, Quilt, NeoForge or Forge (loader version from Prism's metadata).
+5. **Account switcher**: pick which Prism account plays (`--profile`).
+6. **Jump into a world**: worlds listed per instance, newest first; play starts straight in that world (`--world`).
+7. **Join a server**: servers from the instance's `servers.dat`, one click to join (`--server`).
+8. **Crash detection**: when a session ends with a new crash report, Nexus says so and opens the report on click.
+9. **World backups**: one click zips a world to `Documents\Nexus\Minecraft-Backups\<instance>`.
+10. **Instance settings and folders**: RAM per instance, mod/resource pack/shader counts, quick access to mods, saves, screenshots, logs, config.
+
+**Play time is recorded reliably**: Nexus follows the Java process that belongs to the instance folder (whole-folder match, so `26.2` never matches `26.2(1)`), waits up to 20 minutes for a first modpack launch, and also records sessions started outside Nexus (straight from Prism or the Modrinth App) through a background watcher.
+
+Also: library scans no longer archive Minecraft entries, IGDB is never asked about them, icons survive a restart, the Modrinth database is opened read-only, and the Minecraft access token is never written to disk. `Nexus.exe --hidden` starts in the tray. Updates come from this fork's releases (own signing key).
+
+Builds run on GitHub Actions (`.github/workflows/windows-build.yml`), including a test that really installs Prism on the clean runner. Fork builds have no Twitch or Google Drive keys, so those two features stay off.
 
 ---
 
