@@ -38,13 +38,46 @@ Steam, Epic, GOG, Ubisoft Connect, Battle.net, Xbox and your own folders, in one
 
 <br>
 
+## Modrinth Integration (Fork)
+
+This fork extends [Nexus](https://github.com/darrenstrydom85/nexus_game-launcher) with native **Modrinth App** support:
+
+- **Dedicated Modrinth Tab:** Adds a **Modrinth** tab directly to the top navigation bar — keeping your Minecraft instances neatly separated from *Home* and *Library → All games*.
+- **Automatic Profile, Icon & Playtime Sync:** Reads your installed Modrinth instances (`%APPDATA%\ModrinthApp\app.db`), copies each profile's real icon, and imports playtime and last-played timestamps with one click.
+- **Direct Java Instance Launching:** Clicking **Play** launches the selected Minecraft instance directly via its configured Java runtime, merged Modrinth version JSON, libraries, natives, and active Modrinth Minecraft account (using Java `@argfile` so large modpacks launch cleanly without opening the Modrinth GUI).
+
+### How to Install (Windows 10 / 11)
+
+1. Go to the **[Releases](https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher/releases/latest)** page and download **`Nexus-1.0.4-Modrinth-Win64.zip`**.
+2. Extract the ZIP archive:
+   - **Fresh install:** Extract `Nexus.exe` and `WebView2Loader.dll` into any folder (e.g. `D:\Programme\Nexus`) and run `Nexus.exe`.
+   - **Existing Nexus installation:** Close Nexus, back up your existing `Nexus.exe`, and replace it with the `Nexus.exe` and `WebView2Loader.dll` from the ZIP (your existing library and stats in `%APPDATA%\nexus` are kept automatically).
+3. Open **Nexus**, click the green **Modrinth** tab in the top bar, and press **„Profile synchronisieren“** to import all your Modrinth profiles and icons.
+
+> **Note on Minecraft Login Tokens:** Direct launching uses the active Minecraft session stored by the Modrinth App. If your Microsoft token expires or a new profile has never been launched yet, start that profile once in the Modrinth App to refresh its token/cache — afterwards it launches directly from Nexus with one click.
+
+### Building from Source
+
+```bash
+git clone https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher.git
+cd Modrinth-intigration-for-nexus-game-launcher/nexus
+npm install
+npx tauri build --no-bundle
+```
+
+The compiled executable will be at `nexus/src-tauri/target/release/Nexus.exe`.
+
+---
+
+<br>
+
 ## Finds your games, wherever they live
 
 Nexus scans your PC on first launch and keeps watching. No logins, no API keys, nothing to configure.
 
 <div align="center">
 
-**Steam** &nbsp;·&nbsp; **Epic Games** &nbsp;·&nbsp; **GOG** &nbsp;·&nbsp; **Ubisoft Connect** &nbsp;·&nbsp; **Battle.net** &nbsp;·&nbsp; **Xbox / Game Pass** &nbsp;·&nbsp; **Your own folders**
+**Steam** &nbsp;·&nbsp; **Epic Games** &nbsp;·&nbsp; **GOG** &nbsp;·&nbsp; **Ubisoft Connect** &nbsp;·&nbsp; **Battle.net** &nbsp;·&nbsp; **Xbox / Game Pass** &nbsp;·&nbsp; **Modrinth** &nbsp;·&nbsp; **Your own folders**
 
 </div>
 
