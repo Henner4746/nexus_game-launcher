@@ -38,34 +38,20 @@ Steam, Epic, GOG, Ubisoft Connect, Battle.net, Xbox and your own folders, in one
 
 <br>
 
-## Modrinth Integration (Fork)
+## Minecraft tab (fork)
 
-This fork extends [Nexus](https://github.com/darrenstrydom85/nexus_game-launcher) with native **Modrinth App** support:
+This fork adds a **Minecraft** tab to [Nexus](https://github.com/darrenstrydom85/nexus_game-launcher), so Nexus can be the only launcher you open. It builds on [MrLinuxmnt's Modrinth integration](https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher) and adds Prism Launcher as the engine underneath.
 
-- **Dedicated Modrinth Tab:** Adds a **Modrinth** tab directly to the top navigation bar — keeping your Minecraft instances neatly separated from *Home* and *Library → All games*.
-- **Automatic Profile, Icon & Playtime Sync:** Reads your installed Modrinth instances (`%APPDATA%\ModrinthApp\app.db`), copies each profile's real icon, and imports playtime and last-played timestamps with one click.
-- **Direct Java Instance Launching:** Clicking **Play** launches the selected Minecraft instance directly via its configured Java runtime, merged Modrinth version JSON, libraries, natives, and active Modrinth Minecraft account (using Java `@argfile` so large modpacks launch cleanly without opening the Modrinth GUI).
+- **Prism Launcher instances** are read from Prism's folder (read-only): name, icon, play time, last played, Minecraft version and loader. **Play** runs `prismlauncher --launch <instance>`, so Prism handles Microsoft accounts, Java, Fabric/Forge/NeoForge/Quilt and updates; no Prism window opens.
+- **Modrinth App profiles** (MrLinuxmnt's work) launch directly through Java. The Modrinth database is opened read-only and the access token is no longer written to disk.
+- **Modpacks**: search Modrinth inside Nexus and press *Installieren*, paste a link (modrinth.com, download URL, `curseforge://`) or pick a `.mrpack`/`.zip`. CurseForge and FTB open in the browser; their *Install* buttons go to Prism. New instances show up in the tab on their own.
+- **Mods, shaders, resource packs, worlds**: right-click a Prism instance → *Mods verwalten* opens Prism's instance window with Modrinth and CurseForge downloads.
+- **Play time** is tracked on the instance's own Java process, not on any `javaw.exe`.
+- Library scans no longer archive Minecraft entries, IGDB is never asked about them, and icons are cached where they survive a restart.
+- `Nexus.exe --hidden` starts in the tray (for Windows autostart).
+- Updates come from this fork's releases (own signing key), so an upstream update never removes the tab.
 
-### How to Install (Windows 10 / 11)
-
-1. Go to the **[Releases](https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher/releases/latest)** page and download **`Nexus-1.0.4-Modrinth-Win64.zip`**.
-2. Extract the ZIP archive:
-   - **Fresh install:** Extract `Nexus.exe` and `WebView2Loader.dll` into any folder (e.g. `D:\Programme\Nexus`) and run `Nexus.exe`.
-   - **Existing Nexus installation:** Close Nexus, back up your existing `Nexus.exe`, and replace it with the `Nexus.exe` and `WebView2Loader.dll` from the ZIP (your existing library and stats in `%APPDATA%\nexus` are kept automatically).
-3. Open **Nexus**, click the green **Modrinth** tab in the top bar, and press **„Profile synchronisieren“** to import all your Modrinth profiles and icons.
-
-> **Note on Minecraft Login Tokens:** Direct launching uses the active Minecraft session stored by the Modrinth App. If your Microsoft token expires or a new profile has never been launched yet, start that profile once in the Modrinth App to refresh its token/cache — afterwards it launches directly from Nexus with one click.
-
-### Building from Source
-
-```bash
-git clone https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher.git
-cd Modrinth-intigration-for-nexus-game-launcher/nexus
-npm install
-npx tauri build --no-bundle
-```
-
-The compiled executable will be at `nexus/src-tauri/target/release/Nexus.exe`.
+Builds run on GitHub Actions (`.github/workflows/windows-build.yml`); a `v*` tag publishes a signed installer. Fork builds have no Twitch or Google Drive keys, so those two features stay off.
 
 ---
 
@@ -77,7 +63,7 @@ Nexus scans your PC on first launch and keeps watching. No logins, no API keys, 
 
 <div align="center">
 
-**Steam** &nbsp;·&nbsp; **Epic Games** &nbsp;·&nbsp; **GOG** &nbsp;·&nbsp; **Ubisoft Connect** &nbsp;·&nbsp; **Battle.net** &nbsp;·&nbsp; **Xbox / Game Pass** &nbsp;·&nbsp; **Modrinth** &nbsp;·&nbsp; **Your own folders**
+**Steam** &nbsp;·&nbsp; **Epic Games** &nbsp;·&nbsp; **GOG** &nbsp;·&nbsp; **Ubisoft Connect** &nbsp;·&nbsp; **Battle.net** &nbsp;·&nbsp; **Xbox / Game Pass** &nbsp;·&nbsp; **Minecraft (Prism, Modrinth)** &nbsp;·&nbsp; **Your own folders**
 
 </div>
 

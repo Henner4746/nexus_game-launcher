@@ -14,6 +14,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { useXpStore } from "@/stores/xpStore";
 import { awardXp } from "@/lib/tauri";
 import { formatPlayTime } from "@/lib/utils";
+import { isMinecraftGame } from "@/lib/minecraft";
 
 const QUICK_EXIT_THRESHOLD_MS = 5000;
 const PROCESS_POLL_INTERVAL_MS = 5000;
@@ -57,6 +58,17 @@ interface FoundProcess {
 }
 
 async function checkProcessAlive(session: ActiveSession): Promise<{ alive: boolean; found?: FoundProcess }> {
+  // Minecraft: the game is a Java process tied to the instance folder; Prism
+  // itself (or another javaw) says nothing about this instance.
+  if (isMinecraftGame({ id: session.gameId }) && session.folderPath) {
+    try {
+      const alive = await invoke<boolean>("minecraft_running", { folderPath: session.folderPath });
+      return { alive };
+    } catch {
+      return { alive: false };
+    }
+  }
+
   // Strategy A: check by PID or known exe name directly
   if (session.pid || session.exeName) {
     try {

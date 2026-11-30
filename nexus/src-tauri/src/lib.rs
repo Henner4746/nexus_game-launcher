@@ -70,7 +70,10 @@ use commands::{
         search_steamgrid_artwork, verify_igdb_keys, verify_steamgrid_key,
     },
     milestones::{check_session_milestones, evaluate_milestones_batch},
-    modrinth::sync_modrinth_profiles,
+    minecraft::{
+        import_modpack, install_modrinth_modpack, minecraft_running, open_modpack_site, open_prism,
+        search_modrinth_modpacks, sync_minecraft,
+    },
     queue::{
         add_to_play_queue, clear_play_queue, get_play_queue, remove_from_play_queue,
         reorder_play_queue,
@@ -322,6 +325,12 @@ pub fn run() {
         })
         .setup(|app| {
             setup_tray(app)?;
+            // `Nexus.exe --hidden` (Windows autostart): start in the tray.
+            if std::env::args().any(|a| a == "--hidden") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             commands::backup::start_backup_scheduler(app.handle().clone());
 
             // Twitch embed-iframe proxy. Twitch refuses to render player.twitch.tv
@@ -521,7 +530,13 @@ pub fn run() {
             get_xp_history,
             get_xp_breakdown,
             award_xp,
-            sync_modrinth_profiles,
+            sync_minecraft,
+            minecraft_running,
+            open_prism,
+            search_modrinth_modpacks,
+            install_modrinth_modpack,
+            import_modpack,
+            open_modpack_site,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
