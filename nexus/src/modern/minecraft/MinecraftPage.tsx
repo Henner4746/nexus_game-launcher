@@ -25,7 +25,8 @@ import { useToastStore } from "@/stores/toastStore";
 import { sortGames, SORT_OPTIONS } from "@/components/Library/GameGrid";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { isMinecraftGame } from "@/lib/minecraft";
+import { isMinecraftGame, minecraftCardMeta } from "@/lib/minecraft";
+import { formatPlayTime } from "@/lib/utils";
 import type { GameMenuHandlers } from "../library/GameMenuItems";
 import { GameGridView } from "../library/GameGridView";
 import { EmptyState } from "../library/CompletedTab";
@@ -392,6 +393,11 @@ export function MinecraftPage(menu: GameMenuHandlers) {
             games={filtered}
             viewMode={viewMode}
             selectedId={panelId}
+            metaFor={(g) => {
+              const extra = minecraftCardMeta(g);
+              const played = g.totalPlayTimeS > 0 ? formatPlayTime(g.totalPlayTimeS) : "neu";
+              return <span className="truncate">{extra ? `${extra} · ${played}` : played}</span>;
+            }}
             onOpen={openQuickView}
             onOpenFull={openFull}
             {...menu}

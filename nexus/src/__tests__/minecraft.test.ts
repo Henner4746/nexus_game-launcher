@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMinecraftGame, isPrismGame } from "@/lib/minecraft";
+import { isMinecraftGame, isPrismGame, minecraftCardMeta } from "@/lib/minecraft";
 import { visibleGames } from "@/modern/home/homePicks";
 import type { Game } from "@/stores/gameStore";
 import { progressLabel, progressFraction } from "@/modern/minecraft/useMinecraftProgress";
@@ -28,5 +28,14 @@ describe("minecraft progress", () => {
     expect(progressLabel(undefined)).toBeNull();
     expect(progressFraction({ task: "t", stage: "x", done: 1, total: 4 })).toBe(0.25);
     expect(progressFraction({ task: "t", stage: "x", done: 0, total: 0 })).toBeNull();
+  });
+});
+
+describe("minecraft card meta", () => {
+  it("tells same-named instances apart", () => {
+    const base = "C:\\Users\\x\\AppData\\Roaming\\PrismLauncher\\instances\\";
+    expect(minecraftCardMeta({ name: "26.2", folderPath: base + "26.2(2)", description: "Minecraft 26.2 · Vanilla" })).toBe("26.2(2) · Vanilla");
+    expect(minecraftCardMeta({ name: "26.2", folderPath: base + "26.2", description: "Minecraft 26.2 · Fabric 0.19.3" })).toBe("Fabric 0.19.3");
+    expect(minecraftCardMeta({ name: "x", folderPath: null, description: null })).toBe("");
   });
 });

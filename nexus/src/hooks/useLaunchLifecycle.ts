@@ -233,7 +233,7 @@ export function useLaunchLifecycle() {
   );
 
   const handleGameLaunched = React.useCallback(
-    (event: GameLaunchedEvent & { pid?: number; exeName?: string | null; folderPath?: string | null; potentialExeNames?: string | null; hasDbSession?: boolean }) => {
+    (event: GameLaunchedEvent & { pid?: number; exeName?: string | null; folderPath?: string | null; potentialExeNames?: string | null; hasDbSession?: boolean; processDetected?: boolean }) => {
       launchTimeRef.current = Date.now();
       promptShownRef.current = false;
       pollingResumeRef.current = null;
@@ -252,7 +252,7 @@ export function useLaunchLifecycle() {
         exeName: event.exeName ?? null,
         folderPath: event.folderPath ?? null,
         potentialExeNames,
-        processDetected: false,
+        processDetected: event.processDetected ?? false,
         hasDbSession: event.hasDbSession ?? false,
       });
     },
@@ -422,6 +422,9 @@ export function useLaunchLifecycle() {
           exeName: null,
           folderPath: game.folderPath,
           hasDbSession: dbSessionId !== null,
+          // The watcher just saw its Java process: an exit is an end, not a
+          // launch that is still loading.
+          processDetected: true,
         });
         addToast({ type: "info", message: `${game.name} läuft – Spielzeit wird erfasst.` });
       } finally {
@@ -442,7 +445,7 @@ export function useLaunchLifecycle() {
     let cancelled = false;
     let intervalId: ReturnType<typeof setInterval> | null = null;
     let consecutiveMisses = 0;
-    let processEverFound = false;
+    let processEverFound = activeSession.processDetected;
     let waitingForPicker = false;
     const launchTime = Date.now();
 
@@ -528,11 +531,12 @@ export function useLaunchLifecycle() {
       }, PROCESS_POLL_INTERVAL_MS);
     };
 
+    // A session adopted from a running game polls right away, so even a
+    // short session ends on time.
     const delayTimer = setTimeout(() => {
       if (cancelled) return;
       startPolling();
-    }, INITIAL_POLL_DELAY_MS);
-    // (Minecraft sessions use a longer grace period, see MINECRAFT_GRACE_PERIOD_MS.)
+    }, activeSession.processDetected ? 0 : INITIAL_POLL_DELAY_MS);
 
     return () => {
       cancelled = true;
