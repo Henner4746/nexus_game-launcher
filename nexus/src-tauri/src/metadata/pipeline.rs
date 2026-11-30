@@ -165,23 +165,29 @@ pub async fn fetch_metadata_for_game(
     // Use normalized title for API lookups (TM, (R), ® etc. break IGDB/SteamGridDB matching)
     let search_name = utils::normalize_game_title(&game_name);
 
+    // Modrinth Minecraft profiles (e.g. "1.16.5" or custom modpacks) don't exist on IGDB.
+    // Skip IGDB lookups for them so metadata sync never fails with "no IGDB match".
+    let is_modrinth = game_id.starts_with("modrinth_");
+
     // Fetch IGDB metadata if available
-    if let Some(ref igdb) = ctx.igdb {
-        match fetch_igdb_metadata(igdb, db, game_id, &search_name, &source, source_id.as_deref())
-            .await
-        {
-            Ok(()) => {
-                if let Some(info) = igdb.get_cached_token_info() {
-                    save_igdb_token(db, &info.0, info.1);
+    if !is_modrinth {
+        if let Some(ref igdb) = ctx.igdb {
+            match fetch_igdb_metadata(igdb, db, game_id, &search_name, &source, source_id.as_deref())
+                .await
+            {
+                Ok(()) => {
+                    if let Some(info) = igdb.get_cached_token_info() {
+                        save_igdb_token(db, &info.0, info.1);
+                    }
                 }
-            }
-            Err(e) => {
-                log::warn!("IGDB metadata fetch failed for {game_name}: {e}");
-                return Err(MetadataSyncError {
-                    source: "IGDB".into(),
-                    game_id: game_id.to_string(),
-                    message: e,
-                });
+                Err(e) => {
+                    log::warn!("IGDB metadata fetch failed for {game_name}: {e}");
+                    return Err(MetadataSyncError {
+                        source: "IGDB".into(),
+                        game_id: game_id.to_string(),
+                        message: e,
+                    });
+                }
             }
         }
     }

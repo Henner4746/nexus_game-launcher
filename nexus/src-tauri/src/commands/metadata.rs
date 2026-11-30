@@ -246,7 +246,8 @@ pub async fn fetch_all_metadata(
                 "SELECT id FROM games \
                  WHERE (description IS NULL OR cover_url IS NULL) \
                  AND (is_hidden = 0 OR is_hidden IS NULL) \
-                 AND (status IS NULL OR status != 'removed')",
+                 AND (status IS NULL OR status != 'removed') \
+                 AND id NOT LIKE 'modrinth_%'",
             )?;
         let ids: Vec<String> = stmt
             .query_map([], |row| row.get(0))?
