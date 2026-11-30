@@ -40,18 +40,34 @@ Steam, Epic, GOG, Ubisoft Connect, Battle.net, Xbox and your own folders, in one
 
 ## Minecraft tab (fork)
 
-This fork adds a **Minecraft** tab to [Nexus](https://github.com/darrenstrydom85/nexus_game-launcher), so Nexus can be the only launcher you open. It builds on [MrLinuxmnt's Modrinth integration](https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher) and adds Prism Launcher as the engine underneath.
+This fork adds a **Minecraft** tab to [Nexus](https://github.com/darrenstrydom85/nexus_game-launcher), so Nexus can be the only launcher you open.
 
+- **Modrinth App profiles** are read from `%APPDATA%\ModrinthApp\app.db` (read-only): name, icon, play time and last played. **Play** launches the profile directly through Java with the active Modrinth account, using an `@argfile` for the JVM part so large modpacks stay under Windows' command-line limit. The access token is passed on the command line only, never written to disk.
 - **Prism Launcher instances** are read from Prism's folder (read-only): name, icon, play time, last played, Minecraft version and loader. **Play** runs `prismlauncher --launch <instance>`, so Prism handles Microsoft accounts, Java, Fabric/Forge/NeoForge/Quilt and updates; no Prism window opens.
-- **Modrinth App profiles** (MrLinuxmnt's work) launch directly through Java. The Modrinth database is opened read-only and the access token is no longer written to disk.
-- **Modpacks**: search Modrinth inside Nexus and press *Installieren*, paste a link (modrinth.com, download URL, `curseforge://`) or pick a `.mrpack`/`.zip`. CurseForge and FTB open in the browser; their *Install* buttons go to Prism. New instances show up in the tab on their own.
+- **Modpacks**: search Modrinth inside Nexus and press *Installieren*, paste a link (modrinth.com, download URL, `curseforge://`) or pick a `.mrpack`/`.zip`. Prism imports it. CurseForge and FTB open in the browser; their *Install* buttons go to Prism through its `curseforge://` handler. New instances show up in the tab on their own.
 - **Mods, shaders, resource packs, worlds**: right-click a Prism instance → *Mods verwalten* opens Prism's instance window with Modrinth and CurseForge downloads.
-- **Play time** is tracked on the instance's own Java process, not on any `javaw.exe`.
-- Library scans no longer archive Minecraft entries, IGDB is never asked about them, and icons are cached where they survive a restart.
+- **Play time** is tracked on the instance's own Java process (matched by instance folder), not on any `javaw.exe`.
+- Library scans no longer archive Minecraft entries, IGDB is never asked about them, and icons are cached under `%APPDATA%\nexus\cache` so they survive a restart.
 - `Nexus.exe --hidden` starts in the tray (for Windows autostart).
-- Updates come from this fork's releases (own signing key), so an upstream update never removes the tab.
 
-Builds run on GitHub Actions (`.github/workflows/windows-build.yml`); a `v*` tag publishes a signed installer. Fork builds have no Twitch or Google Drive keys, so those two features stay off.
+### How to Install (Windows 10 / 11)
+
+1. Go to the **[Releases](https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher/releases/latest)** page and download the Nexus ZIP.
+2. Close Nexus, back up your existing `Nexus.exe`, and replace it with the `Nexus.exe` from the ZIP. Your library and stats in `%APPDATA%\nexus` are kept.
+3. Open **Nexus** and click the green **Minecraft** tab. Prism instances and Modrinth profiles load automatically.
+
+> **Note on Minecraft login tokens (Modrinth App profiles):** direct launching uses the session stored by the Modrinth App. If the token has expired, start the profile once in the Modrinth App to refresh it. Prism instances refresh their login on every launch.
+
+### Building from Source
+
+```bash
+git clone https://github.com/MrLinuxmnt/Modrinth-intigration-for-nexus-game-launcher.git
+cd Modrinth-intigration-for-nexus-game-launcher/nexus
+npm install
+npx tauri build --no-bundle
+```
+
+The compiled executable will be at `nexus/src-tauri/target/release/Nexus.exe`. GitHub Actions builds the same `Nexus.exe` on every push (`.github/workflows/windows-build.yml`, artifact `nexus-windows`).
 
 ---
 
