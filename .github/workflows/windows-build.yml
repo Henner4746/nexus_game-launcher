@@ -49,6 +49,12 @@ jobs:
         working-directory: nexus/src-tauri
         run: cargo test --lib -- minecraft modrinth launcher::tests
 
+      # Real check of the automatic setup: installs Prism from GitHub on the
+      # clean runner, then the tab's Prism detection must find it.
+      - name: Prism auto-install test
+        working-directory: nexus/src-tauri
+        run: cargo test --lib -- --ignored ci_installs_prism_from_github
+
       - name: Build installer
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         env:
