@@ -7,6 +7,7 @@ import { TopBar } from "./shell/TopBar";
 import { NowPlayingStrip } from "./shell/NowPlayingStrip";
 import { SyncStrip } from "./shell/SyncStrip";
 import { LibraryPage, type LibraryPageProps } from "./library/LibraryPage";
+import { ModrinthPage } from "./modrinth/ModrinthPage";
 import { QuickViewDrawer } from "./library/QuickViewDrawer";
 import { GamePage } from "./game/GamePage";
 import { HomePage } from "./home/HomePage";
@@ -96,6 +97,8 @@ export function ModernApp({
                 />
               ) : isLibrary ? (
                 <LibraryPage {...library} />
+              ) : activeNav === "modrinth" ? (
+                <ModrinthPage {...library} />
               ) : activeNav === "stats" ? (
                 <StatsPage onOpenWrapped={() => useUiStore.getState().setActiveNav("wrapped")} />
               ) : activeNav === "achievements" ? (

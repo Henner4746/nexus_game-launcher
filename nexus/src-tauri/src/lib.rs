@@ -70,6 +70,7 @@ use commands::{
         search_steamgrid_artwork, verify_igdb_keys, verify_steamgrid_key,
     },
     milestones::{check_session_milestones, evaluate_milestones_batch},
+    modrinth::sync_modrinth_profiles,
     queue::{
         add_to_play_queue, clear_play_queue, get_play_queue, remove_from_play_queue,
         reorder_play_queue,
@@ -520,6 +521,7 @@ pub fn run() {
             get_xp_history,
             get_xp_breakdown,
             award_xp,
+            sync_modrinth_profiles,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

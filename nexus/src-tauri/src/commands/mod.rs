@@ -15,6 +15,7 @@ pub mod launcher;
 pub mod mastery;
 pub mod metadata;
 pub mod milestones;
+pub mod modrinth;
 pub mod queue;
 pub mod scanner;
 pub mod sessions;

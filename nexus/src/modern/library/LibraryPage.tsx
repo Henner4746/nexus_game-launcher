@@ -79,8 +79,11 @@ export function LibraryPage({
     [masteryTiers],
   );
 
-  // Hidden games never show; archived ones only on the Archive tab.
-  const visible = React.useMemo(() => games.filter((g) => !hiddenIds.includes(g.id)), [games, hiddenIds]);
+  // Hidden games never show; Modrinth profiles live in their own dedicated Modrinth tab.
+  const visible = React.useMemo(
+    () => games.filter((g) => !hiddenIds.includes(g.id) && !g.id.startsWith("modrinth_")),
+    [games, hiddenIds],
+  );
   const installed = React.useMemo(() => visible.filter((g) => g.status !== "removed"), [visible]);
   const activeCollection = collections.find((c) => c.id === activeCollectionId) ?? null;
 

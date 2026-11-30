@@ -141,6 +141,26 @@ pub fn launch_game(
     protocol: String,
     target: String,
 ) -> Result<LaunchResult, CommandError> {
+    // Direct Java launch for Modrinth Minecraft instances (bypasses Modrinth GUI!)
+    if game_id.starts_with("modrinth_") {
+        return Ok(match crate::commands::modrinth::launch_modrinth_instance(&game_id) {
+            Ok(pid) => LaunchResult {
+                session_id: uuid::Uuid::new_v4().to_string(),
+                game_id,
+                status: "running".to_string(),
+                pid: Some(pid),
+                error: None,
+            },
+            Err(err) => LaunchResult {
+                session_id: String::new(),
+                game_id,
+                status: "failed".to_string(),
+                pid: None,
+                error: Some(err),
+            },
+        });
+    }
+
     let outcome = match protocol.as_str() {
         "direct_exe" => launch_direct_exe(&target),
         p => match url_scheme_for(p) {

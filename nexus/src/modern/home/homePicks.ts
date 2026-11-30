@@ -3,10 +3,16 @@ import type { Game } from "@/stores/gameStore";
 const DAY = 86_400_000;
 const SHELF_MAX = 14;
 
-/** Games the Home page may suggest: not archived, not hidden. */
+/** Games the Home page may suggest: not archived, not hidden, and not Modrinth profiles. */
 export function visibleGames(games: Game[], hiddenIds: string[]): Game[] {
   const hidden = new Set(hiddenIds);
-  return games.filter((g) => g.status !== "removed" && !g.isHidden && !hidden.has(g.id));
+  return games.filter(
+    (g) =>
+      g.status !== "removed" &&
+      !g.isHidden &&
+      !hidden.has(g.id) &&
+      !g.id.startsWith("modrinth_"),
+  );
 }
 
 /** Nothing has been played yet: a just-installed launcher. */
