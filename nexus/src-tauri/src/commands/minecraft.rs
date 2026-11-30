@@ -9,19 +9,20 @@
 
 use crate::db::DbState;
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::State;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const PRISM_PREFIX: &str = "prism_";
 pub const MODRINTH_PREFIX: &str = "modrinth_";
 
-const MODRINTH_API: &str = "https://api.modrinth.com/v2";
-const USER_AGENT: &str = "Henner4746/nexus_game-launcher (minecraft integration)";
+pub const MODRINTH_API: &str = "https://api.modrinth.com/v2";
+pub const USER_AGENT: &str = "Henner4746/nexus_game-launcher (minecraft integration)";
 
 pub fn is_minecraft_id(id: &str) -> bool {
     id.starts_with(PRISM_PREFIX) || id.starts_with(MODRINTH_PREFIX)
@@ -56,6 +57,7 @@ pub fn icon_cache_dir() -> Option<PathBuf> {
 // ── Prism discovery ───────────────────────────────────────────────
 
 pub struct Prism {
+    pub root: PathBuf,
     pub exe: PathBuf,
     pub instances: PathBuf,
     pub icons: PathBuf,
@@ -86,7 +88,7 @@ fn prism_exe() -> Option<PathBuf> {
 }
 
 /// Reads `key=value` pairs of a Prism/Qt ini file (sections ignored).
-fn read_ini(path: &Path) -> Vec<(String, String)> {
+pub fn read_ini(path: &Path) -> Vec<(String, String)> {
     let Ok(raw) = fs::read_to_string(path) else {
         return Vec::new();
     };
@@ -124,7 +126,7 @@ fn unquote(v: &str) -> String {
     out
 }
 
-fn ini_get<'a>(ini: &'a [(String, String)], key: &str) -> Option<&'a str> {
+pub fn ini_get<'a>(ini: &'a [(String, String)], key: &str) -> Option<&'a str> {
     ini.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
@@ -150,6 +152,7 @@ pub fn find_prism() -> Option<Prism> {
         instances: resolve("InstanceDir", "instances"),
         icons: resolve("IconsDir", "icons"),
         exe,
+        root,
     })
 }
 
@@ -166,7 +169,7 @@ pub struct PrismInstance {
 }
 
 /// "Minecraft 26.3 · Fabric 0.17.2" from the instance's mmc-pack.json.
-fn pack_summary(dir: &Path) -> Option<String> {
+pub fn pack_summary(dir: &Path) -> Option<String> {
     let raw = fs::read_to_string(dir.join("mmc-pack.json")).ok()?;
     let json: serde_json::Value = serde_json::from_str(&raw).ok()?;
     let mut mc = None;
@@ -386,56 +389,163 @@ pub fn sync_minecraft(db: State<'_, DbState>) -> Result<MinecraftSyncResult, Str
 
 // ── Launching and tracking ────────────────────────────────────────
 
+/// One-shot extras for the next Prism launch (set by the instance panel).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchOptions {
+    pub world: Option<String>,
+    pub server: Option<String>,
+}
+
+static NEXT_LAUNCH: Mutex<Option<LaunchOptions>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn set_minecraft_launch_options(options: Option<LaunchOptions>) {
+    if let Ok(mut slot) = NEXT_LAUNCH.lock() {
+        *slot = options;
+    }
+}
+
+/// Prism arguments for one launch: instance, chosen account, world or server.
+pub fn prism_launch_args(folder: &str, account: Option<&str>, opts: &LaunchOptions) -> Vec<String> {
+    let mut args = vec!["--launch".to_string(), folder.to_string()];
+    if let Some(a) = account.filter(|a| !a.is_empty()) {
+        args.push("--profile".into());
+        args.push(a.to_string());
+    }
+    if let Some(w) = opts.world.as_deref().filter(|w| !w.is_empty()) {
+        args.push("--world".into());
+        args.push(w.to_string());
+    } else if let Some(sv) = opts.server.as_deref().filter(|s| !s.is_empty()) {
+        args.push("--server".into());
+        args.push(sv.to_string());
+    }
+    args
+}
+
 /// `prismlauncher -l <instance>`: Prism refreshes the account, prepares
 /// Java and the loader, starts the game and closes itself again afterwards.
 pub fn launch_prism_instance(game_id: &str) -> Result<(), String> {
     let (prism, inst) = find_prism_instance(game_id)
         .ok_or_else(|| "Prism-Instanz nicht gefunden. Bitte im Minecraft-Tab neu synchronisieren.".to_string())?;
+    let opts = NEXT_LAUNCH.lock().ok().and_then(|mut s| s.take()).unwrap_or_default();
+    let account = crate::commands::minecraft_tools::selected_account();
     Command::new(&prism.exe)
-        .arg("--launch")
-        .arg(&inst.folder)
+        .args(prism_launch_args(&inst.folder, account.as_deref(), &opts))
         .current_dir(prism.exe.parent().unwrap_or(Path::new(".")))
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Prism konnte nicht gestartet werden: {e}"))
 }
 
-fn norm(p: &str) -> String {
+pub fn norm(p: &str) -> String {
     p.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
-/// Whether a Java process belongs to this instance folder: Prism passes the
-/// folder in `-Djava.library.path` and runs the game inside it; the Modrinth
-/// launch passes `--gameDir` and sets the working directory.
-#[tauri::command(async)]
-pub fn minecraft_running(folder_path: String) -> bool {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let needle = norm(&folder_path);
-    if needle.len() < 4 {
-        return false;
+/// `hay` contains the folder `needle` as a whole path, so `.../26.2` does not
+/// match `.../26.2(1)`.
+pub fn contains_dir(hay: &str, needle: &str) -> bool {
+    let mut from = 0;
+    while let Some(pos) = hay[from..].find(needle) {
+        let end = from + pos + needle.len();
+        match hay[end..].chars().next() {
+            None | Some('/') | Some(';') | Some('"') | Some(' ') => return true,
+            _ => from = from + pos + 1,
+        }
     }
+    false
+}
+
+pub struct JavaProc {
+    pub pid: u32,
+    pub cwd: String,
+    pub cmd: Vec<String>,
+}
+
+impl JavaProc {
+    /// Prism passes the folder in `-Djava.library.path` and runs the game in
+    /// `<instance>/minecraft`; the Modrinth launch uses `--gameDir` and cwd.
+    pub fn belongs_to(&self, folder_norm: &str) -> bool {
+        contains_dir(&self.cwd, folder_norm) || self.cmd.iter().any(|a| contains_dir(a, folder_norm))
+    }
+}
+
+/// All running Java processes with normalized cwd and arguments. Names are
+/// read for every process, command lines only for the Java ones.
+pub fn java_processes() -> Vec<JavaProc> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let pids: Vec<Pid> = sys
+        .processes()
+        .iter()
+        .filter(|(_, p)| p.name().to_string_lossy().to_lowercase().starts_with("java"))
+        .map(|(pid, _)| *pid)
+        .collect();
+    if pids.is_empty() {
+        return Vec::new();
+    }
     sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
+        ProcessesToUpdate::Some(&pids),
         true,
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
             .with_cwd(UpdateKind::Always),
     );
-    sys.processes().values().any(|p| {
-        let name = p.name().to_string_lossy().to_lowercase();
-        if !name.starts_with("java") {
-            return false;
+    pids.iter()
+        .filter_map(|pid| sys.process(*pid))
+        .map(|p| JavaProc {
+            pid: p.pid().as_u32(),
+            cwd: p.cwd().map(|c| norm(&c.to_string_lossy())).unwrap_or_default(),
+            cmd: p.cmd().iter().map(|a| norm(&a.to_string_lossy())).collect(),
+        })
+        .collect()
+}
+
+/// Whether the game of this instance folder is running.
+#[tauri::command(async)]
+pub fn minecraft_running(folder_path: String) -> bool {
+    let needle = norm(&folder_path);
+    if needle.len() < 4 {
+        return false;
+    }
+    java_processes().iter().any(|p| p.belongs_to(&needle))
+}
+
+/// Watches for Minecraft started outside Nexus (e.g. straight from Prism)
+/// and tells the frontend, which then records a session for it.
+pub fn start_minecraft_watcher(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(15));
+        let procs = java_processes();
+        if procs.is_empty() {
+            continue;
         }
-        let in_cwd = p
-            .cwd()
-            .map(|c| norm(&c.to_string_lossy()).starts_with(&needle))
-            .unwrap_or(false);
-        in_cwd
-            || p.cmd()
-                .iter()
-                .any(|a| norm(&a.to_string_lossy()).contains(&needle))
-    })
+        let Some(db) = app.try_state::<DbState>() else {
+            continue;
+        };
+        let rows: Vec<(String, String)> = {
+            let Ok(conn) = db.conn.lock() else { continue };
+            let Ok(mut stmt) = conn.prepare(
+                "SELECT id, folder_path FROM games \
+                 WHERE (substr(id, 1, 6) = 'prism_' OR substr(id, 1, 9) = 'modrinth_') \
+                 AND folder_path IS NOT NULL AND status != 'removed'",
+            ) else {
+                continue;
+            };
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map(|it| it.flatten().collect())
+                .unwrap_or_default();
+            rows
+        };
+        for (id, folder) in rows {
+            let n = norm(&folder);
+            if procs.iter().any(|p| p.belongs_to(&n)) {
+                let _ = app.emit("minecraft-detected", serde_json::json!({ "gameId": id }));
+            }
+        }
+    });
 }
 
 /// Opens Prism's own window: for an instance its edit window (mods,
@@ -458,7 +568,7 @@ pub fn open_prism(game_id: Option<String>) -> Result<(), String> {
 
 /// Hands a modpack to Prism's import dialog: a .mrpack/.zip file or URL, a
 /// Modrinth project link, or a `curseforge://install?...` link.
-fn prism_import(target: &str) -> Result<(), String> {
+pub fn prism_import(target: &str) -> Result<(), String> {
     let prism = find_prism().ok_or("Prism Launcher ist nicht installiert.")?;
     Command::new(&prism.exe)
         .arg("--import")
@@ -468,7 +578,7 @@ fn prism_import(target: &str) -> Result<(), String> {
         .map_err(|e| format!("Prism konnte nicht gestartet werden: {e}"))
 }
 
-fn http() -> Result<reqwest::Client, String> {
+pub fn http() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(std::time::Duration::from_secs(20))
@@ -547,7 +657,7 @@ pub async fn search_modrinth_modpacks(query: String) -> Result<Vec<ModpackHit>, 
 }
 
 /// URL of the newest .mrpack of a Modrinth project (id or slug).
-async fn newest_mrpack_url(project: &str) -> Result<String, String> {
+pub async fn newest_mrpack_url(project: &str) -> Result<String, String> {
     let versions: serde_json::Value = http()?
         .get(format!("{MODRINTH_API}/project/{}/version", urlencoding::encode(project)))
         .send()
@@ -577,17 +687,10 @@ async fn newest_mrpack_url(project: &str) -> Result<String, String> {
         .ok_or_else(|| "Dieses Modpack hat keine .mrpack-Datei.".to_string())
 }
 
-/// Installs the newest version of a Modrinth modpack through Prism.
-#[tauri::command]
-pub async fn install_modrinth_modpack(project_id: String) -> Result<(), String> {
-    let url = newest_mrpack_url(&project_id).await?;
-    prism_import(&url)
-}
-
 /// Imports whatever the user pasted or picked: a local .mrpack/.zip, a
 /// download URL, a modrinth.com modpack page, or a curseforge:// link.
 #[tauri::command]
-pub async fn import_modpack(input: String) -> Result<(), String> {
+pub async fn import_modpack(app: AppHandle, input: String) -> Result<(), String> {
     let input = input.trim().trim_matches('"').to_string();
     if input.is_empty() {
         return Err("Bitte einen Link oder eine Datei angeben.".into());
@@ -604,8 +707,9 @@ pub async fn import_modpack(input: String) -> Result<(), String> {
         if slug.is_empty() {
             return Err("Modrinth-Link ohne Modpack-Namen.".into());
         }
-        let url = newest_mrpack_url(&slug).await?;
-        return prism_import(&url);
+        return crate::commands::minecraft_install::install_modrinth_modpack(app, slug, None)
+            .await
+            .map(|_| ());
     }
     if lower.contains("curseforge.com/minecraft/") && lower.starts_with("http") {
         return Err(
@@ -613,6 +717,7 @@ pub async fn import_modpack(input: String) -> Result<(), String> {
                 .into(),
         );
     }
+    crate::commands::minecraft_install::ensure_prism_installed(&app).await?;
     if lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("curseforge://") {
         return prism_import(&input);
     }
@@ -656,6 +761,55 @@ mod tests {
     fn safe_id_is_stable() {
         assert_eq!(safe_id("26.3-Modpack"), "26_3_modpack");
         assert_eq!(safe_id("FPS Modpack"), "fps_modpack");
+    }
+
+    #[test]
+    fn contains_dir_respects_folder_boundaries() {
+        let base = "c:/users/x/appdata/roaming/prismlauncher/instances/26.2";
+        assert!(contains_dir(base, base));
+        assert!(contains_dir(&format!("-djava.library.path={base}/natives"), base));
+        assert!(!contains_dir(&format!("{base}(1)/minecraft"), base));
+        assert!(contains_dir(&format!("{base}(1)/natives;{base}/natives"), base));
+    }
+
+    #[test]
+    fn launch_args_add_account_and_world() {
+        let opts = LaunchOptions { world: Some("Neue Welt".into()), server: Some("ignored".into()) };
+        assert_eq!(
+            prism_launch_args("26.3-Modpack", Some("Henner"), &opts),
+            ["--launch", "26.3-Modpack", "--profile", "Henner", "--world", "Neue Welt"]
+        );
+        let srv = LaunchOptions { world: None, server: Some("play.example.net".into()) };
+        assert_eq!(prism_launch_args("x", None, &srv), ["--launch", "x", "--server", "play.example.net"]);
+    }
+
+    /// A real process whose working directory is an instance folder is found,
+    /// a sibling folder with a longer name is not.
+    #[cfg(windows)]
+    #[test]
+    fn running_check_finds_a_real_java_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let inst = dir.path().join("26.2");
+        let game = inst.join("minecraft");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(dir.path().join("26.2(1)")).unwrap();
+        let fake_java = dir.path().join("java.exe");
+        let sys32 = std::env::var("SystemRoot").unwrap() + r"\System32\PING.EXE";
+        fs::copy(sys32, &fake_java).unwrap();
+        let mut child = Command::new(&fake_java)
+            .args(["-n", "30", "127.0.0.1"])
+            .current_dir(&game)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        let found = minecraft_running(inst.to_string_lossy().to_string());
+        let sibling = minecraft_running(dir.path().join("26.2(1)").to_string_lossy().to_string());
+        child.kill().ok();
+        child.wait().ok();
+        assert!(found, "java process in the instance folder not detected");
+        assert!(!sibling, "sibling folder must not match");
+        assert!(!minecraft_running(inst.to_string_lossy().to_string()), "process still reported after exit");
     }
 
     #[test]

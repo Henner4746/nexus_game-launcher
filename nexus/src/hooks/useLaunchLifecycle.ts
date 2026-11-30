@@ -23,6 +23,9 @@ const INITIAL_POLL_DELAY_MS = 15000;
 // several minutes to load before handing off to the actual game process.
 const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 minutes
 const CONSECUTIVE_MISSES_TO_EXIT = 3;
+// Prism may download Java, libraries and a whole modpack before the game
+// starts; a first launch can take far longer than a normal launcher.
+const MINECRAFT_GRACE_PERIOD_MS = 20 * 60 * 1000;
 
 export interface GameLaunchedEvent {
   sessionId: string;
@@ -151,6 +154,25 @@ export function useLaunchLifecycle() {
       }
 
       await refreshGames();
+
+      if (isMinecraftGame({ id: session.gameId }) && session.folderPath) {
+        invoke<string | null>("minecraft_crash_since", {
+          folderPath: session.folderPath,
+          sinceIso: session.startedAt,
+        })
+          .then((crash) => {
+            if (!crash) return;
+            addToast({
+              type: "error",
+              message: `${session.gameName} ist abgestürzt (${crash}).`,
+              action: {
+                label: "Crash-Report öffnen",
+                onClick: () => void invoke("minecraft_open", { gameId: session.gameId, target: "crash" }).catch(() => {}),
+              },
+            });
+          })
+          .catch(() => {});
+      }
 
       if (session.hasDbSession) {
         // Notify aggregated-stats subscribers (e.g. Stats screen) that
@@ -371,6 +393,44 @@ export function useLaunchLifecycle() {
   }, [setShowProcessPicker]);
 
   useTauriEvent<GameLaunchedEvent>("game-launched", handleGameLaunched);
+
+  // Minecraft started outside Nexus (straight from Prism or the Modrinth App):
+  // the backend watcher finds its Java process and Nexus records the session.
+  const adoptingRef = React.useRef(false);
+  const handleMinecraftDetected = React.useCallback(
+    async (event: { gameId: string }) => {
+      if (adoptingRef.current || useGameStore.getState().activeSession) return;
+      const game = useGameStore.getState().games.find((g) => g.id === event.gameId);
+      if (!game) return;
+      adoptingRef.current = true;
+      try {
+        setRunningGame(game.id);
+        let dbSessionId: string | null = null;
+        try {
+          const dbSession = await invoke<{ id: string; startedAt: string }>("create_session", { gameId: game.id });
+          dbSessionId = dbSession.id;
+        } catch (err) {
+          console.error("[useLaunchLifecycle] create_session failed:", err);
+        }
+        handleGameLaunched({
+          sessionId: dbSessionId ?? `mc-${Date.now()}`,
+          gameId: game.id,
+          gameName: game.name,
+          coverUrl: game.coverUrl,
+          heroUrl: game.heroUrl,
+          startedAt: new Date().toISOString(),
+          exeName: null,
+          folderPath: game.folderPath,
+          hasDbSession: dbSessionId !== null,
+        });
+        addToast({ type: "info", message: `${game.name} läuft – Spielzeit wird erfasst.` });
+      } finally {
+        adoptingRef.current = false;
+      }
+    },
+    [handleGameLaunched, addToast],
+  );
+  useTauriEvent<{ gameId: string }>("minecraft-detected", handleMinecraftDetected);
   useTauriEvent<GameExitedEvent>("game-exited", handleGameExited);
 
   React.useEffect(() => {
@@ -426,8 +486,21 @@ export function useLaunchLifecycle() {
 
         consecutiveMisses++;
 
-        const inGracePeriod = (Date.now() - launchTime) < GRACE_PERIOD_MS;
+        const minecraft = isMinecraftGame({ id: session.gameId });
+        const grace = minecraft ? MINECRAFT_GRACE_PERIOD_MS : GRACE_PERIOD_MS;
+        const inGracePeriod = (Date.now() - launchTime) < grace;
         if (inGracePeriod && !processEverFound) {
+          return;
+        }
+
+        // Minecraft is matched by its instance folder, never by picking an
+        // exe: if the game never showed up, the launch failed in Prism.
+        if (minecraft && !processEverFound) {
+          if (intervalId) clearInterval(intervalId);
+          if (!cancelled) {
+            addToast({ type: "error", message: `${session.gameName} wurde nicht gestartet. Prism zeigt den Grund an.` });
+            endSession(session);
+          }
           return;
         }
 
@@ -459,6 +532,7 @@ export function useLaunchLifecycle() {
       if (cancelled) return;
       startPolling();
     }, INITIAL_POLL_DELAY_MS);
+    // (Minecraft sessions use a longer grace period, see MINECRAFT_GRACE_PERIOD_MS.)
 
     return () => {
       cancelled = true;
@@ -466,7 +540,7 @@ export function useLaunchLifecycle() {
       if (intervalId) clearInterval(intervalId);
       pollingResumeRef.current = null;
     };
-  }, [activeSession?.sessionId, endSession]);
+  }, [activeSession?.sessionId, endSession, addToast]);
 
   const launch = React.useCallback(
     async (game: Game): Promise<LaunchResult> => {
@@ -538,4 +612,4 @@ export function useLaunchLifecycle() {
   return { launch, onProcessSelected, onCancelProcessPicker, onForceIdentifyCancel, openForceIdentifyPicker };
 }
 
-export { QUICK_EXIT_THRESHOLD_MS, GRACE_PERIOD_MS };
+export { QUICK_EXIT_THRESHOLD_MS, GRACE_PERIOD_MS, MINECRAFT_GRACE_PERIOD_MS };

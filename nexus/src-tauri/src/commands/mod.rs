@@ -16,6 +16,8 @@ pub mod mastery;
 pub mod metadata;
 pub mod milestones;
 pub mod minecraft;
+pub mod minecraft_install;
+pub mod minecraft_tools;
 pub mod modrinth;
 pub mod queue;
 pub mod scanner;
